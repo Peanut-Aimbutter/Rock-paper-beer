@@ -1,0 +1,27 @@
+{
+  "name": "rock-paper-beer-async",
+  "version": "1.0.0",
+  "description": "Async rock-paper-beer webapp for two players worldwide",
+  "main": "server.js",
+  "type": "module",
+  "scripts": {
+    "dev": "concurrently \"npm run dev:server\" \"npm run dev:client\"",
+    "dev:server": "node server.js",
+    "dev:client": "vite",
+    "build": "vite build",
+    "start": "node server.js"
+  },
+  "keywords": ["rock-paper-beer", "game", "async"],
+  "author": "",
+  "license": "ISC",
+  "dependencies": {
+    "express": "^4.18.2",
+    "sqlite3": "^5.1.6",
+    "uuid": "^9.0.1",
+    "cors": "^2.8.5"
+  },
+  "devDependencies": {
+    "vite": "^5.0.8",
+    "concurrently": "^8.2.2"
+  }
+}

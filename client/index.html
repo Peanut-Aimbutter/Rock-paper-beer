@@ -1,0 +1,89 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Rock Paper Beer - Async Game</title>
+    <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+    <div class="container">
+        <!-- Home Page View -->
+        <div id="home-view" class="view">
+            <h1>🪨 📄 🍺</h1>
+            <h2>Rock Paper Beer</h2>
+            <p class="subtitle">Play asynchronously with friends worldwide</p>
+            
+            <div class="game-section">
+                <h3>Create a New Game</h3>
+                <p>Pick your choice secretly:</p>
+                <div class="choice-buttons">
+                    <button class="choice-btn" data-choice="rock" id="rock-btn">
+                        🪨 Rock
+                    </button>
+                    <button class="choice-btn" data-choice="paper" id="paper-btn">
+                        📄 Paper
+                    </button>
+                    <button class="choice-btn" data-choice="beer" id="beer-btn">
+                        🍺 Beer
+                    </button>
+                </div>
+            </div>
+            
+            <div id="game-created" class="hidden">
+                <div class="share-section">
+                    <h3>✅ Your choice is locked in!</h3>
+                    <p style="text-align: center; margin: 15px 0; color: #666;">Share this link with your opponent:</p>
+                    <div class="link-container">
+                        <input type="text" id="share-link" readonly>
+                        <button id="copy-btn" class="copy-btn">Copy</button>
+                    </div>
+                    <p class="info-text">⏳ Waiting for opponent to join and make their choice...</p>
+                </div>
+            </div>
+        </div>
+
+        <!-- Game Page View -->
+        <div id="game-view" class="view hidden">
+            <h1>🪨 📄 🍺</h1>
+            <h2>Game</h2>
+            
+            <div id="game-status" class="game-status">
+                <!-- Status messages will be inserted here -->
+            </div>
+            
+            <div id="choice-section" class="choice-section hidden">
+                <h3>Pick your choice:</h3>
+                <div class="choice-buttons">
+                    <button class="choice-btn" data-choice="rock">
+                        🪨 Rock
+                    </button>
+                    <button class="choice-btn" data-choice="paper">
+                        📄 Paper
+                    </button>
+                    <button class="choice-btn" data-choice="beer">
+                        🍺 Beer
+                    </button>
+                </div>
+            </div>
+            
+            <div id="result-section" class="result-section hidden">
+                <!-- Results will be displayed here -->
+            </div>
+            
+            <div id="draw-section" class="draw-section hidden">
+                <p class="draw-message">It's a draw! 🎲</p>
+                <button id="new-game-btn" class="new-game-btn">Create New Game</button>
+            </div>
+            
+            <div class="error-message hidden" id="error-message"></div>
+        </div>
+        
+        <div class="footer">
+            <a href="/" id="home-link">← Back to Home</a>
+        </div>
+    </div>
+
+    <script type="module" src="/app.js"></script>
+</body>
+</html>
