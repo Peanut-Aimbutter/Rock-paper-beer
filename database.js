@@ -39,6 +39,8 @@ export function initDatabase() {
           id TEXT PRIMARY KEY,
           playerA_choice TEXT,
           playerB_choice TEXT,
+          playerA_nickname TEXT DEFAULT 'Player A',
+          playerB_nickname TEXT DEFAULT 'Player B',
           status TEXT NOT NULL,
           winner TEXT,
           created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
@@ -82,10 +84,10 @@ function dbGet(sql, params = []) {
  * @param {string} choice - Player A's choice ('rock', 'paper', or 'beer')
  * @returns {Promise<void>}
  */
-export async function createGame(gameId, choice) {
+export async function createGame(gameId, choice, nickname) {
   await dbRun(
-    `INSERT INTO games (id, playerA_choice, status) VALUES (?, ?, 'waiting_B')`,
-    [gameId, choice]
+    `INSERT INTO games (id, playerA_choice, playerA_nickname, status) VALUES (?, ?, ?, 'waiting_B')`,
+    [gameId, choice, nickname || 'Player A']
   );
 }
 
@@ -110,6 +112,8 @@ export async function getGame(gameId, playerRole) {
     id: game.id,
     status: game.status,
     winner: game.winner,
+    playerA_nickname: game.playerA_nickname || 'Player A',
+    playerB_nickname: game.playerB_nickname || 'Player B',
     created_at: game.created_at,
     updated_at: game.updated_at
   };
@@ -139,13 +143,14 @@ export async function getGame(gameId, playerRole) {
  * @param {string} choice - 'rock', 'paper', or 'beer'
  * @returns {Promise<Object>} - Updated game state
  */
-export function updateGameChoice(gameId, player, choice) {
+export function updateGameChoice(gameId, player, choice, nickname) {
   return new Promise((resolve, reject) => {
     db.serialize(() => {
       db.run('BEGIN TRANSACTION');
       
       // Check if choice already exists for this player
       const choiceColumn = player === 'A' ? 'playerA_choice' : 'playerB_choice';
+      const nicknameColumn = player === 'A' ? 'playerA_nickname' : 'playerB_nickname';
       db.get(
         `SELECT ${choiceColumn} as choice FROM games WHERE id = ?`,
         [gameId],
@@ -168,10 +173,10 @@ export function updateGameChoice(gameId, player, choice) {
             return;
           }
           
-          // Update the choice
+          // Update the choice and nickname
           db.run(
-            `UPDATE games SET ${choiceColumn} = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?`,
-            [choice, gameId],
+            `UPDATE games SET ${choiceColumn} = ?, ${nicknameColumn} = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?`,
+            [choice, nickname || 'Player ' + player, gameId],
             (err) => {
               if (err) {
                 db.run('ROLLBACK');
@@ -215,6 +220,42 @@ export function updateGameChoice(gameId, player, choice) {
       );
     });
   });
+}
+
+/**
+ * Handle player forfeit (run away)
+ * @param {string} gameId - Game identifier
+ * @param {string} forfeiter - 'A' or 'B' (player who ran away)
+ * @returns {Promise<Object>} - Updated game state
+ */
+export async function forfeitGame(gameId, forfeiter, nickname) {
+  const game = await dbGet(
+    `SELECT playerA_choice, playerB_choice FROM games WHERE id = ?`,
+    [gameId]
+  );
+  
+  if (!game) {
+    throw new Error('Game not found');
+  }
+  
+  // Store nickname if provided
+  if (nickname) {
+    const nicknameColumn = forfeiter === 'A' ? 'playerA_nickname' : 'playerB_nickname';
+    await dbRun(
+      `UPDATE games SET ${nicknameColumn} = ? WHERE id = ?`,
+      [nickname, gameId]
+    );
+  }
+  
+  // Forfeiter loses, other player wins
+  const winner = forfeiter === 'A' ? 'B' : 'A';
+  
+  await dbRun(
+    `UPDATE games SET status = ?, winner = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?`,
+    ['forfeit', winner, gameId]
+  );
+  
+  return getGame(gameId, forfeiter);
 }
 
 /**

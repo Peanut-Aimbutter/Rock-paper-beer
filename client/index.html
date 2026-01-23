@@ -3,87 +3,185 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Rock Paper Beer - Async Game</title>
+    <title>Rock Paper Beer – Bier Battle Arena</title>
     <link rel="stylesheet" href="/styles.css">
 </head>
 <body>
-    <div class="container">
-        <!-- Home Page View -->
-        <div id="home-view" class="view">
-            <h1>🪨 📄 🍺</h1>
-            <h2>Rock Paper Beer</h2>
-            <p class="subtitle">Play asynchronously with friends worldwide</p>
+    <!-- Nickname Modal Lobby -->
+    <div id="nickname-modal" class="nickname-modal">
+        <div class="modal-content">
+            <h1 class="modal-title" data-en="ROCK PAPER BEER" data-nl="STEEN PAPIER BAK">ROCK PAPER BEER</h1>
             
-            <div class="game-section">
-                <h3>Create a New Game</h3>
-                <p>Pick your choice secretly:</p>
-                <div class="choice-buttons">
-                    <button class="choice-btn" data-choice="rock" id="rock-btn">
-                        🪨 Rock
-                    </button>
-                    <button class="choice-btn" data-choice="paper" id="paper-btn">
-                        📄 Paper
-                    </button>
-                    <button class="choice-btn" data-choice="beer" id="beer-btn">
-                        🍺 Beer
-                    </button>
-                </div>
+            <div class="modal-form">
+                <label for="nickname-input" data-en="Enter Your Nickname:" data-nl="Voer je Nickname in:">Enter Your Nickname:</label>
+                <input type="text" id="nickname-input" maxlength="15" placeholder="Max 15 characters" data-placeholder-en="Max 15 characters" data-placeholder-nl="Max 15 tekens">
+                <button id="start-game-btn" class="start-btn" data-en="Start Game" data-nl="Spel Starten" onclick="startGameFromButton()">Start Game</button>
             </div>
             
-            <div id="game-created" class="hidden">
-                <div class="share-section">
-                    <h3>✅ Your choice is locked in!</h3>
-                    <p style="text-align: center; margin: 15px 0; color: #666;">Share this link with your opponent:</p>
-                    <div class="link-container">
-                        <input type="text" id="share-link" readonly>
-                        <button id="copy-btn" class="copy-btn">Copy</button>
-                    </div>
-                    <p class="info-text">⏳ Waiting for opponent to join and make their choice...</p>
-                </div>
-            </div>
-        </div>
-
-        <!-- Game Page View -->
-        <div id="game-view" class="view hidden">
-            <h1>🪨 📄 🍺</h1>
-            <h2>Game</h2>
-            
-            <div id="game-status" class="game-status">
-                <!-- Status messages will be inserted here -->
-            </div>
-            
-            <div id="choice-section" class="choice-section hidden">
-                <h3>Pick your choice:</h3>
-                <div class="choice-buttons">
-                    <button class="choice-btn" data-choice="rock">
-                        🪨 Rock
-                    </button>
-                    <button class="choice-btn" data-choice="paper">
-                        📄 Paper
-                    </button>
-                    <button class="choice-btn" data-choice="beer">
-                        🍺 Beer
-                    </button>
-                </div>
-            </div>
-            
-            <div id="result-section" class="result-section hidden">
-                <!-- Results will be displayed here -->
-            </div>
-            
-            <div id="draw-section" class="draw-section hidden">
-                <p class="draw-message">It's a draw! 🎲</p>
-                <button id="new-game-btn" class="new-game-btn">Create New Game</button>
-            </div>
-            
-            <div class="error-message hidden" id="error-message"></div>
-        </div>
-        
-        <div class="footer">
-            <a href="/" id="home-link">← Back to Home</a>
+            <p class="modal-hint" data-en="Choose a fun nickname to display during battle!" data-nl="Kies een leuke nickname om tijdens gevecht te tonen!">Choose a fun nickname to display during battle!</p>
         </div>
     </div>
 
-    <script type="module" src="/app.js"></script>
+    <div class="container">
+        <!-- Header with Logo and Language Toggle -->
+        <div class="header">
+            <div class="logo-section">
+                <div class="hp-logo">HP</div>
+            </div>
+            <h1 class="title" data-en="ROCK PAPER BEER" data-nl="STEEN PAPIER BAK">ROCK PAPER BEER</h1>
+            <div class="language-toggle">
+                <button class="lang-btn active" data-lang="en">🇺🇸 EN</button>
+                <button class="lang-btn" data-lang="nl">🇳🇱 NL</button>
+            </div>
+        </div>
+
+        <!-- Home Page View -->
+        <div id="home-view" class="view">
+            <div class="home-content">
+                <div class="challenge-card">
+                    <h3 data-en="Create Challenge" data-nl="Uitdaging Maken">Create Challenge</h3>
+                    <p data-en="Pick your choice & share the link:" data-nl="Kies je keuze & deel de link:">Pick your choice & share the link:</p>
+                    
+                    <div class="choice-buttons-container">
+                        <button class="choice-btn rock-btn" data-choice="rock" title="Rock/Steen">
+                            <span class="emoji">🪨</span>
+                            <span class="label" data-en="Rock" data-nl="Steen">Rock</span>
+                        </button>
+                        <button class="choice-btn paper-btn" data-choice="paper" title="Paper/Papier">
+                            <span class="emoji">📄</span>
+                            <span class="label" data-en="Paper" data-nl="Papier">Paper</span>
+                        </button>
+                        <button class="choice-btn beer-btn" data-choice="beer" title="Beer/Bak">
+                            <span class="emoji">🍺</span>
+                            <span class="label" data-en="Beer" data-nl="Bak">Beer</span>
+                        </button>
+                    </div>
+                </div>
+
+                <div id="game-created" class="challenge-created hidden">
+                    <div class="success-badge">✅</div>
+                    <h3 data-en="Challenge Locked In!" data-nl="Uitdaging Gestart!">Challenge Locked In!</h3>
+                    <p class="share-instruction" data-en="Share this link with your opponent:" data-nl="Deel deze link met je tegenstander:">Share this link with your opponent:</p>
+                    
+                    <div class="link-container">
+                        <input type="text" id="share-link" readonly class="share-link-input">
+                        <button id="copy-btn" class="copy-btn" data-en="Copy" data-nl="Kopiëren">Copy</button>
+                    </div>
+                    
+                    <button id="start-waiting-btn" class="start-btn" data-en="Start Waiting" data-nl="Wachten Starten" onclick="startWaiting()">Start Waiting</button>
+                </div>
+            </div>
+        </div>
+
+        <!-- Game Battle View -->
+        <div id="game-view" class="view hidden">
+            <div class="battle-arena">
+                <!-- Challenger A (Top) -->
+                <div class="player-section player-a">
+                    <div class="player-avatar" id="avatar-a"></div>
+                    <div class="player-name" id="player-a-name">Player A</div>
+                </div>
+
+                <!-- Battle Title -->
+                <div class="battle-title">
+                    <h2 class="vs-text">VS</h2>
+                    <h3 class="battle-type" data-en="BEER BATTLE" data-nl="BIER GEVECHT">BEER BATTLE</h3>
+                </div>
+
+                <!-- Game Status -->
+                <div id="game-status" class="game-status"></div>
+
+                <!-- Waiting for Opponent Section (Share Link) -->
+                <div id="waiting-section" class="waiting-section hidden">
+                    <div class="waiting-content">
+                        <h3 data-en="Challenge Locked In!" data-nl="Uitdaging Gestart!">Challenge Locked In!</h3>
+                        <p class="share-instruction" data-en="Share this link with your opponent:" data-nl="Deel deze link met je tegenstander:">Share this link with your opponent:</p>
+                        
+                        <div class="link-container">
+                            <input type="text" id="game-share-link" readonly class="share-link-input">
+                            <button id="game-copy-btn" class="copy-btn" data-en="Copy" data-nl="Kopiëren">Copy</button>
+                        </div>
+                        
+                        <p class="waiting-message" data-en="⏳ Waiting for opponent..." data-nl="⏳ Op tegenstander wachten...">⏳ Waiting for opponent...</p>
+                    </div>
+                </div>
+
+                <!-- Choice Buttons (Hidden until needed) -->
+                <div id="choice-section" class="choice-section hidden">
+                    <div class="section-title" data-en="Make Your Choice:" data-nl="Maak je Keuze:">Make Your Choice:</div>
+                    <div class="battle-choices">
+                        <button class="choice-btn rock-btn" data-choice="rock">
+                            <span class="emoji">🪨</span>
+                            <span class="label" data-en="Rock" data-nl="Steen">Rock</span>
+                        </button>
+                        <button class="choice-btn paper-btn" data-choice="paper">
+                            <span class="emoji">📄</span>
+                            <span class="label" data-en="Paper" data-nl="Papier">Paper</span>
+                        </button>
+                        <button class="choice-btn beer-btn" data-choice="beer">
+                            <span class="emoji">🍺</span>
+                            <span class="label" data-en="Beer" data-nl="Bak">Beer</span>
+                        </button>
+                        <button class="choice-btn run-btn" data-choice="run">
+                            <span class="emoji">🏃‍♂️</span>
+                            <span class="label" data-en="Run Away" data-nl="Vluchten">Run Away</span>
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Results Section -->
+                <div id="result-section" class="result-section hidden">
+                    <div class="result-display">
+                        <div class="result-choice choice-a">
+                            <div class="choice-emoji" id="result-emoji-a"></div>
+                            <div class="choice-label" id="result-label-a"></div>
+                            <div class="choice-player" id="result-player-a"></div>
+                        </div>
+                        <div class="vs-separator">VS</div>
+                        <div class="result-choice choice-b">
+                            <div class="choice-emoji" id="result-emoji-b"></div>
+                            <div class="choice-label" id="result-label-b"></div>
+                            <div class="choice-player" id="result-player-b"></div>
+                        </div>
+                    </div>
+                    <div class="result-message" id="result-message"></div>
+                    <button id="new-game-btn" class="new-game-btn" data-en="New Challenge" data-nl="Nieuwe Uitdaging">New Challenge</button>
+                </div>
+
+                <!-- Draw Section -->
+                <div id="draw-section" class="draw-section hidden">
+                    <div class="draw-emoji">🤝</div>
+                    <p class="draw-message" data-en="It's a Draw! 🎲" data-nl="Gelijkspel! 🎲">It's a Draw! 🎲</p>
+                    <button id="rematch-btn" class="new-game-btn" data-en="Request Rematch" data-nl="Rematch Aanvragen">Request Rematch</button>
+                </div>
+
+                <!-- Forfeit Section -->
+                <div id="forfeit-section" class="forfeit-section hidden">
+                    <div class="meme-container" id="forfeit-meme"></div>
+                    <p class="forfeit-message" id="forfeit-message"></p>
+                    <button id="end-game-btn" class="new-game-btn" data-en="End Game" data-nl="Spel Beëindigen">End Game</button>
+                </div>
+
+                <!-- Error Message -->
+                <div class="error-message hidden" id="error-message"></div>
+
+                <!-- Challenger B (Bottom) -->
+                <div class="player-section player-b">
+                    <div class="player-avatar" id="avatar-b"></div>
+                    <div class="player-name" id="player-b-name">Player B</div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Footer -->
+        <div class="footer">
+            <a href="/" id="home-link" class="home-link" data-en="← Back Home" data-nl="← Terug naar Start">← Back Home</a>
+        </div>
+    </div>
+
+    <!-- Confetti Canvas -->
+    <canvas id="confetti-canvas"></canvas>
+
+    <script src="/app.js"></script>
 </body>
 </html>

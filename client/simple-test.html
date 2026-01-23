@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Simple Test</title>
+    <style>
+        body { background: #000; color: #fff; padding: 50px; }
+        button { padding: 20px; font-size: 20px; cursor: pointer; }
+    </style>
+</head>
+<body>
+    <h1>Simple Button Test</h1>
+    <input type="text" id="testInput" placeholder="Enter text">
+    <button onclick="testClick()">Click Me</button>
+    <div id="result"></div>
+
+    <script>
+        function testClick() {
+            const input = document.getElementById('testInput');
+            const result = document.getElementById('result');
+            const value = input.value;
+            result.innerHTML = '<h2>You entered: ' + value + '</h2>';
+            console.log('Button clicked! Value:', value);
+            alert('Button works! You entered: ' + value);
+        }
+    </script>
+</body>
+</html>

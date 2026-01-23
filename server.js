@@ -7,7 +7,7 @@ import cors from 'cors';
 import { v4 as uuidv4 } from 'uuid';
 import { fileURLToPath } from 'url';
 import { dirname, join } from 'path';
-import { initDatabase, createGame, getGame, updateGameChoice, closeDatabase } from './database.js';
+import { initDatabase, createGame, getGame, updateGameChoice, forfeitGame, closeDatabase } from './database.js';
 import { isValidUUID, isBannedWord } from './validation.js';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -38,12 +38,12 @@ function sendError(res, statusCode, code, message) {
 
 /**
  * POST /api/games - Create a new game
- * Body: { choice: 'rock' | 'paper' | 'beer' }
+ * Body: { choice: 'rock' | 'paper' | 'beer', nickname?: 'Player Name' }
  * Returns: { gameId, shareLink }
  */
 app.post('/api/games', async (req, res) => {
   try {
-    const { choice } = req.body;
+    const { choice, nickname } = req.body;
     
     // Validate choice
     if (!choice || !['rock', 'paper', 'beer'].includes(choice)) {
@@ -66,8 +66,8 @@ app.post('/api/games', async (req, res) => {
       return sendError(res, 500, 'INVALID_GAME_ID', 'Generated invalid game ID');
     }
     
-    // Create game
-    await createGame(gameId, choice);
+    // Create game with nickname if provided
+    await createGame(gameId, choice, nickname);
     
     const shareLink = `${req.protocol}://${req.get('host')}/game/${gameId}`;
     
@@ -117,13 +117,13 @@ app.get('/api/games/:id', async (req, res) => {
 
 /**
  * POST /api/games/:id/choice - Submit player choice
- * Body: { player: 'A' | 'B', choice: 'rock' | 'paper' | 'beer' }
+ * Body: { player: 'A' | 'B', choice: 'rock' | 'paper' | 'beer' | 'run' }
  * Returns: Updated game state
  */
 app.post('/api/games/:id/choice', async (req, res) => {
   try {
     const { id } = req.params;
-    const { player, choice } = req.body;
+    const { player, choice, nickname } = req.body;
     
     // Validate game ID format
     if (!isValidUUID(id)) {
@@ -135,14 +135,27 @@ app.post('/api/games/:id/choice', async (req, res) => {
       return sendError(res, 400, 'INVALID_PLAYER', 'Player must be A or B');
     }
     
-    // Validate choice
-    if (!choice || !['rock', 'paper', 'beer'].includes(choice)) {
-      return sendError(res, 400, 'INVALID_CHOICE', 'Choice must be rock, paper, or beer');
+    // Validate choice - now includes 'run'
+    if (!choice || !['rock', 'paper', 'beer', 'run'].includes(choice)) {
+      return sendError(res, 400, 'INVALID_CHOICE', 'Choice must be rock, paper, beer, or run');
+    }
+    
+    // Handle run/forfeit separately
+    if (choice === 'run') {
+      try {
+        const updatedGame = await forfeitGame(id, player, nickname);
+        return res.json(updatedGame);
+      } catch (error) {
+        if (error.message === 'Game not found') {
+          return sendError(res, 404, 'GAME_NOT_FOUND', 'Game not found');
+        }
+        throw error;
+      }
     }
     
     // Update game choice (includes transaction and duplicate check)
     try {
-      const updatedGame = await updateGameChoice(id, player, choice);
+      const updatedGame = await updateGameChoice(id, player, choice, nickname);
       res.json(updatedGame);
     } catch (error) {
       if (error.message === 'Game not found') {

@@ -1,522 +1,578 @@
 /**
- * Client-side application logic for Rock Paper Beer
- * Handles routing, game state, and API communication
+ * Rock Paper Beer - Live Battle Version
  */
 
 const API_BASE = '/api';
 
-// DOM Elements
-const homeView = document.getElementById('home-view');
-const gameView = document.getElementById('game-view');
-const gameCreated = document.getElementById('game-created');
-const shareLinkInput = document.getElementById('share-link');
-const copyBtn = document.getElementById('copy-btn');
-const gameStatus = document.getElementById('game-status');
-const choiceSection = document.getElementById('choice-section');
-const resultSection = document.getElementById('result-section');
-const drawSection = document.getElementById('draw-section');
-const errorMessage = document.getElementById('error-message');
-const homeLink = document.getElementById('home-link');
+// Global state
+let gameState = {
+    gameId: null,
+    playerRole: null,
+    playerNickname: null,
+    playerANickname: null,
+    playerBNickname: null,
+};
 
-// State
-let currentGameId = null;
-let playerRole = null;
-let pollInterval = null;
-
-// Initialize app
-document.addEventListener('DOMContentLoaded', () => {
-    initRouting();
-    initEventListeners();
-});
-
-/**
- * Initialize client-side routing
- */
-function initRouting() {
-    const path = window.location.pathname;
+// GLOBAL BUTTON HANDLER - Direct onclick from HTML
+function startGameFromButton() {
+    console.log('startGameFromButton called');
+    const input = document.getElementById('nickname-input');
+    const modal = document.getElementById('nickname-modal');
     
-    if (path.startsWith('/game/')) {
-        const gameId = path.split('/game/')[1];
-        if (gameId) {
-            loadGame(gameId);
-        } else {
-            showError('Invalid game link');
-            showHome();
-        }
-    } else {
-        showHome();
-    }
-}
-
-/**
- * Initialize event listeners
- */
-function initEventListeners() {
-    // Home page choice buttons
-    document.querySelectorAll('#home-view .choice-btn').forEach(btn => {
-        btn.addEventListener('click', (e) => {
-            const choice = e.target.dataset.choice;
-            createGame(choice);
-        });
-    });
+    const nickname = (input.value || '').trim();
+    console.log('Nickname:', nickname);
     
-    // Game page choice buttons
-    document.querySelectorAll('#game-view .choice-btn').forEach(btn => {
-        btn.addEventListener('click', (e) => {
-            const choice = e.target.dataset.choice;
-            submitChoice(choice);
-        });
-    });
-    
-    // Copy link button
-    copyBtn.addEventListener('click', copyLink);
-    
-    // New game button (after draw)
-    const newGameBtn = document.getElementById('new-game-btn');
-    if (newGameBtn) {
-        newGameBtn.addEventListener('click', () => {
-            clearGameState();
-            showHome();
-        });
-    }
-    
-    // Home link
-    homeLink.addEventListener('click', (e) => {
-        e.preventDefault();
-        clearGameState();
-        window.history.pushState({}, '', '/');
-        showHome();
-    });
-    
-    // Handle browser back/forward
-    window.addEventListener('popstate', () => {
-        initRouting();
-    });
-}
-
-/**
- * Show home view
- */
-function showHome() {
-    homeView.classList.remove('hidden');
-    gameView.classList.add('hidden');
-    stopPolling();
-    // Don't clear game state if Player A has created a game
-    // Only clear if explicitly resetting
-    if (currentGameId && playerRole === 'A') {
-        // Restart polling for Player A
-        startPollingForPlayerA();
-    } else {
-        clearGameState();
-    }
-}
-
-/**
- * Show game view
- */
-function showGame() {
-    homeView.classList.add('hidden');
-    gameView.classList.remove('hidden');
-}
-
-/**
- * Create a new game
- */
-async function createGame(choice) {
-    try {
-        showError('');
-        
-        // Disable all choice buttons and show selected state
-        document.querySelectorAll('#home-view .choice-btn').forEach(btn => {
-            btn.disabled = true;
-            if (btn.dataset.choice === choice) {
-                btn.style.opacity = '1';
-                btn.style.border = '3px solid #4a90e2';
-            } else {
-                btn.style.opacity = '0.5';
-            }
-        });
-        
-        const response = await fetch(`${API_BASE}/games`, {
-            method: 'POST',
-            headers: {
-                'Content-Type': 'application/json'
-            },
-            body: JSON.stringify({ choice })
-        });
-        
-        if (!response.ok) {
-            const error = await response.json();
-            throw new Error(error.error || 'Failed to create game');
-        }
-        
-        const data = await response.json();
-        currentGameId = data.gameId;
-        playerRole = 'A';
-        
-        // Store in localStorage
-        localStorage.setItem('rps_game', JSON.stringify({
-            gameId: currentGameId,
-            role: playerRole
-        }));
-        
-        // Hide choice buttons, show share link and waiting message
-        document.querySelector('.game-section').style.display = 'none';
-        shareLinkInput.value = data.shareLink;
-        gameCreated.classList.remove('hidden');
-        
-        // Update waiting message
-        const infoText = gameCreated.querySelector('.info-text');
-        infoText.textContent = '⏳ Waiting for opponent to join and make their choice...';
-        
-        // Start polling for game updates (Player A on home page)
-        startPollingForPlayerA();
-        
-    } catch (error) {
-        showError(error.message || 'Failed to create game. Please try again.');
-        console.error('Error creating game:', error);
-        
-        // Re-enable buttons on error
-        document.querySelectorAll('#home-view .choice-btn').forEach(btn => {
-            btn.disabled = false;
-            btn.style.opacity = '1';
-            btn.style.border = 'none';
-        });
-    }
-}
-
-/**
- * Load game from URL
- */
-async function loadGame(gameId) {
-    try {
-        showError('');
-        showGame();
-        
-        currentGameId = gameId;
-        
-        // Check localStorage for player role
-        const stored = localStorage.getItem('rps_game');
-        if (stored) {
-            const gameData = JSON.parse(stored);
-            if (gameData.gameId === gameId && gameData.role === 'A') {
-                // This is Player A's own game - show their waiting view
-                playerRole = 'A';
-            } else {
-                // Different game OR same game but not Player A, assign as Player B
-                // Also check URL parameter for testing: ?player=B
-                const urlParams = new URLSearchParams(window.location.search);
-                if (urlParams.get('player') === 'B' || gameData.gameId !== gameId) {
-                    playerRole = 'B';
-                    localStorage.setItem('rps_game', JSON.stringify({
-                        gameId: gameId,
-                        role: 'B'
-                    }));
-                } else {
-                    playerRole = gameData.role;
-                }
-            }
-        } else {
-            // No stored game, check URL parameter, otherwise assign as Player B
-            const urlParams = new URLSearchParams(window.location.search);
-            playerRole = urlParams.get('player') === 'A' ? 'A' : 'B';
-            localStorage.setItem('rps_game', JSON.stringify({
-                gameId: gameId,
-                role: playerRole
-            }));
-        }
-        
-        // Fetch game state
-        await updateGameState();
-        
-        // Start polling
-        startPolling();
-        
-    } catch (error) {
-        showError(error.message || 'Failed to load game. Please check the link.');
-        console.error('Error loading game:', error);
-    }
-}
-
-/**
- * Update game state from server
- */
-async function updateGameState() {
-    if (!currentGameId || !playerRole) return;
-    
-    try {
-        const response = await fetch(`${API_BASE}/games/${currentGameId}?player=${playerRole}`);
-        
-        if (!response.ok) {
-            if (response.status === 404) {
-                showError('Game not found. The link may be invalid or expired.');
-                return;
-            }
-            const error = await response.json();
-            throw new Error(error.error || 'Failed to load game state');
-        }
-        
-        const game = await response.json();
-        renderGameState(game);
-        
-    } catch (error) {
-        showError(error.message || 'Failed to update game state.');
-        console.error('Error updating game state:', error);
-    }
-}
-
-/**
- * Render game state
- */
-function renderGameState(game) {
-    // Clear previous state
-    choiceSection.classList.add('hidden');
-    resultSection.classList.add('hidden');
-    drawSection.classList.add('hidden');
-    
-    if (game.status === 'waiting_A' || game.status === 'waiting_B') {
-        // Player A's perspective
-        if (playerRole === 'A') {
-            if (game.status === 'waiting_B') {
-                // Player A has submitted, waiting for Player B
-                gameStatus.innerHTML = '<p>✅ Your choice is locked in!<br>⏳ Waiting for opponent to make their choice...</p>';
-            } else if (game.status === 'waiting_A') {
-                // Player A hasn't submitted yet (shouldn't happen after creation, but handle it)
-                gameStatus.innerHTML = '<p>Waiting for you to make your choice...</p>';
-                choiceSection.classList.remove('hidden');
-            }
-        }
-        // Player B's perspective
-        else if (playerRole === 'B') {
-            if (game.status === 'waiting_B') {
-                // Player A has submitted, Player B needs to pick
-                gameStatus.innerHTML = '<p>Your opponent has made their choice!<br>Pick your choice:</p>';
-                choiceSection.classList.remove('hidden');
-            } else if (game.status === 'waiting_A') {
-                // Player B has submitted, waiting for Player A (shouldn't happen normally)
-                gameStatus.innerHTML = '<p>⏳ Waiting for opponent to make their choice...</p>';
-            }
-        }
-    } else if (game.status === 'completed' || game.status === 'draw') {
-        // Show results
-        gameStatus.innerHTML = '<p>Game Complete!</p>';
-        renderResults(game);
-    }
-}
-
-/**
- * Render game results
- */
-function renderResults(game) {
-    if (game.status === 'draw') {
-        drawSection.classList.remove('hidden');
+    if (!nickname) {
+        alert('Please enter a nickname');
         return;
     }
     
-    resultSection.classList.remove('hidden');
+    gameState.playerNickname = nickname;
+    gameState.playerANickname = nickname;
+    gameState.playerRole = 'A';
+    saveGameState();
+    console.log('Game state saved:', gameState);
     
-    const playerAChoice = game.playerA_choice;
-    const playerBChoice = game.playerB_choice;
-    const winner = game.winner;
-    
-    // Determine result message
-    let resultClass = 'draw';
-    let resultText = '';
-    
-    if (winner === playerRole) {
-        resultClass = 'win';
-        resultText = '🎉 You Win!';
-    } else if (winner === 'draw') {
-        resultClass = 'draw';
-        resultText = '🤝 It\'s a Draw!';
-    } else {
-        resultClass = 'lose';
-        resultText = '😔 You Lose';
-    }
-    
-    const choiceEmojis = {
-        'rock': '🪨',
-        'paper': '📄',
-        'beer': '🍺'
-    };
-    
-    resultSection.innerHTML = `
-        <h3>Results</h3>
-        <div class="choices-display">
-            <div class="choice-display">
-                <span class="emoji">${choiceEmojis[playerAChoice]}</span>
-                <div class="label">Player A</div>
-                <div class="value">${playerAChoice}</div>
-            </div>
-            <div class="choice-display">
-                <span class="emoji">${choiceEmojis[playerBChoice]}</span>
-                <div class="label">Player B</div>
-                <div class="value">${playerBChoice}</div>
-            </div>
-        </div>
-        <div class="result-message ${resultClass}">${resultText}</div>
-    `;
+    if (modal) modal.style.display = 'none';
+    showHome();
 }
 
-/**
- * Submit player choice
- */
-async function submitChoice(choice) {
-    if (!currentGameId || !playerRole) return;
+// Start waiting for opponent (Player A after sharing link)
+function startWaiting() {
+    console.log('startWaiting called');
+    showGame();
+    loadLiveGame();
+}
+
+// Initialize when DOM is ready
+document.addEventListener('DOMContentLoaded', async () => {
+    console.log('Page loaded');
+    
+    // Load saved game state from sessionStorage
+    loadGameState();
+    console.log('Loaded game state:', gameState);
+    
+    // Check if we're in an active game
+    if (gameState.gameId && gameState.playerRole) {
+        console.log('Resuming game:', gameState.gameId, 'as Player', gameState.playerRole);
+        showGame();
+        await loadLiveGame();
+    } else {
+        // Check if joining from URL
+        const gameIdFromURL = getGameIdFromURL();
+        if (gameIdFromURL) {
+            console.log('Joining game from URL:', gameIdFromURL);
+            gameState.gameId = gameIdFromURL;
+            gameState.playerRole = 'B';
+            showNicknamePromptForJoin();
+        } else {
+            // New game - show nickname form
+            const modal = document.getElementById('nickname-modal');
+            const input = document.getElementById('nickname-input');
+            if (modal) modal.style.display = 'flex';
+            if (input) input.value = '';
+            setupModalClickHandler();
+        }
+    }
+    
+    setupGameButtons();
+    setupLanguageToggle();
+});
+
+// ========== STATE MANAGEMENT ==========
+
+function saveGameState() {
+    sessionStorage.setItem('gameState', JSON.stringify(gameState));
+    console.log('Game state saved:', gameState);
+}
+
+function loadGameState() {
+    const saved = sessionStorage.getItem('gameState');
+    if (saved) {
+        gameState = JSON.parse(saved);
+        console.log('Game state loaded:', gameState);
+    }
+}
+
+function clearGameState() {
+    sessionStorage.removeItem('gameState');
+    gameState = {
+        gameId: null,
+        playerRole: null,
+        playerNickname: null,
+        playerANickname: null,
+        playerBNickname: null,
+    };
+    console.log('Game state cleared');
+}
+
+function getGameIdFromURL() {
+    const path = window.location.pathname;
+    if (path.startsWith('/game/')) {
+        return path.split('/game/')[1];
+    }
+    return null;
+}
+
+// ========== MODAL SETUP FOR NEW GAME ==========
+
+function setupModalClickHandler() {
+    const input = document.getElementById('nickname-input');
+    const modal = document.getElementById('nickname-modal');
+    
+    // Show modal
+    if (modal) modal.style.display = 'flex';
+    if (input) input.focus();
+    
+    // Handle Enter key
+    if (input) {
+        input.onkeypress = function(e) {
+            if (e.key === 'Enter') {
+                startGameFromButton();
+            }
+        };
+    }
+}
+
+// ========== MODAL SETUP FOR JOINING GAME ==========
+
+function showNicknamePromptForJoin() {
+    const modal = document.getElementById('nickname-modal');
+    const input = document.getElementById('nickname-input');
+    const button = document.getElementById('start-game-btn');
+    
+    if (!button || !modal || !input) {
+        console.error('Modal elements not found!');
+        return;
+    }
+    
+    // Show modal for joining
+    modal.style.display = 'flex';
+    input.value = '';
+    input.focus();
+    
+    button.onclick = function() {
+        const nickname = (input.value || '').trim();
+        
+        if (!nickname) {
+            alert('Please enter a nickname');
+            return;
+        }
+        
+        gameState.playerNickname = nickname;
+        gameState.playerBNickname = nickname;
+        gameState.playerRole = 'B';
+        saveGameState();
+        
+        // Hide modal
+        modal.style.display = 'none';
+        
+        // Load the game
+        showGame();
+        loadLiveGame();
+    };
+    
+    input.onkeypress = function(e) {
+        if (e.key === 'Enter') {
+            button.onclick();
+        }
+    };
+}
+
+// ========== VIEW FUNCTIONS ==========
+
+function showHome() {
+    const homeView = document.getElementById('home-view');
+    const gameView = document.getElementById('game-view');
+    
+    if (homeView) homeView.classList.remove('hidden');
+    if (gameView) gameView.classList.add('hidden');
+}
+
+function showGame() {
+    const homeView = document.getElementById('home-view');
+    const gameView = document.getElementById('game-view');
+    
+    if (homeView) homeView.classList.add('hidden');
+    if (gameView) gameView.classList.remove('hidden');
+}
+
+// ========== LIVE GAME ==========
+
+async function loadLiveGame() {
+    console.log('loadLiveGame - gameId:', gameState.gameId, 'role:', gameState.playerRole);
     
     try {
-        showError('');
+        const response = await fetch(`${API_BASE}/games/${gameState.gameId}?player=${gameState.playerRole}`);
         
-        // Disable all buttons and show selected state
-        document.querySelectorAll('#game-view .choice-btn').forEach(btn => {
-            btn.disabled = true;
-            if (btn.dataset.choice === choice) {
-                btn.style.opacity = '1';
-                btn.style.border = '3px solid #4a90e2';
+        if (!response.ok) {
+            alert('Game not found');
+            clearGameState();
+            window.location.href = '/';
+            return;
+        }
+        
+        const game = await response.json();
+        console.log('Game loaded:', game);
+        
+        // Store nicknames from server response
+        if (game.playerA_nickname) {
+            gameState.playerANickname = game.playerA_nickname;
+        }
+        if (game.playerB_nickname) {
+            gameState.playerBNickname = game.playerB_nickname;
+        }
+        saveGameState();
+        
+        // Update UI with player names
+        updatePlayerNames();
+        
+        // Show the battle
+        updateBattleUI(game);
+        
+        // Start polling for updates
+        pollForGameUpdates();
+        
+    } catch (error) {
+        console.error('Error loading game:', error);
+        alert('Error: ' + error.message);
+    }
+}
+
+function updatePlayerNames() {
+    const playerANameEl = document.getElementById('player-a-name');
+    const playerBNameEl = document.getElementById('player-b-name');
+    
+    if (playerANameEl) playerANameEl.textContent = gameState.playerANickname || 'Player A';
+    if (playerBNameEl) playerBNameEl.textContent = gameState.playerBNickname || 'Player B';
+}
+
+function updateBattleUI(game) {
+    const gameStatus = document.getElementById('game-status');
+    const choiceSection = document.getElementById('choice-section');
+    const resultSection = document.getElementById('result-section');
+    const drawSection = document.getElementById('draw-section');
+    const waitingSection = document.getElementById('waiting-section');
+    
+    // Hide all sections first
+    if (choiceSection) choiceSection.classList.add('hidden');
+    if (resultSection) resultSection.classList.add('hidden');
+    if (drawSection) drawSection.classList.add('hidden');
+    if (waitingSection) waitingSection.classList.add('hidden');
+    
+    // Game is finished
+    if (game.status === 'completed' || game.status === 'draw' || game.status === 'forfeit') {
+        showGameResult(game);
+        return;
+    }
+    
+    // Waiting for this player to choose
+    if ((gameState.playerRole === 'A' && game.status === 'waiting_A') ||
+        (gameState.playerRole === 'B' && game.status === 'waiting_B')) {
+        
+        if (gameStatus) {
+            if (game.status === 'waiting_A' && !game.playerB_choice) {
+                // Player A is waiting for Player B
+                gameStatus.innerHTML = '<p>⏳ Waiting for opponent to join and choose...</p>';
+                
+                // Show waiting section with share link for Player A
+                if (waitingSection && gameState.playerRole === 'A') {
+                    waitingSection.classList.remove('hidden');
+                    const shareLinkInput = document.getElementById('game-share-link');
+                    if (shareLinkInput && game.shareLink) {
+                        shareLinkInput.value = game.shareLink;
+                    }
+                }
+            } else if (game.status === 'waiting_B' && game.playerA_choice) {
+                // Player B sees Player A's choice
+                const choiceDisplay = getChoiceDisplay(game.playerA_choice);
+                gameStatus.innerHTML = `<p>Opponent chose: ${choiceDisplay}<br>Choose your move:</p>`;
+                if (choiceSection) choiceSection.classList.remove('hidden');
             } else {
-                btn.style.opacity = '0.5';
+                gameStatus.innerHTML = '<p>Choose your move:</p>';
+                if (choiceSection) choiceSection.classList.remove('hidden');
             }
-        });
+        }
+        return;
+    }
+    
+    // Waiting for opponent
+    if (gameStatus) {
+        gameStatus.innerHTML = '<p>⏳ Waiting for opponent...</p>';
+    }
+}
+
+function getChoiceDisplay(choice) {
+    const emojis = {
+        'rock': '🪨 Rock',
+        'paper': '📄 Paper',
+        'beer': '🍺 Beer',
+        'run': '🏃‍♂️ Run'
+    };
+    return emojis[choice] || choice;
+}
+
+function showGameResult(game) {
+    const gameStatus = document.getElementById('game-status');
+    const resultSection = document.getElementById('result-section');
+    const drawSection = document.getElementById('draw-section');
+    const choiceSection = document.getElementById('choice-section');
+    
+    if (choiceSection) choiceSection.classList.add('hidden');
+    
+    if (game.status === 'draw') {
+        if (drawSection) {
+            drawSection.classList.remove('hidden');
+            if (gameStatus) gameStatus.innerHTML = '';
+        }
+        return;
+    }
+    
+    if (resultSection) {
+        resultSection.classList.remove('hidden');
         
-        const response = await fetch(`${API_BASE}/games/${currentGameId}/choice`, {
+        const resultMsg = document.getElementById('result-message');
+        if (resultMsg) {
+            if (game.winner === gameState.playerRole) {
+                resultMsg.textContent = '🎉 YOU WIN! 🎉';
+                resultMsg.style.color = '#39ff14';
+            } else {
+                resultMsg.textContent = '😔 YOU LOSE! 😔';
+                resultMsg.style.color = '#ff006e';
+            }
+        }
+        
+        const resultEmojiA = document.getElementById('result-emoji-a');
+        const resultLabelA = document.getElementById('result-label-a');
+        const resultPlayerA = document.getElementById('result-player-a');
+        const resultEmojiB = document.getElementById('result-emoji-b');
+        const resultLabelB = document.getElementById('result-label-b');
+        const resultPlayerB = document.getElementById('result-player-b');
+        
+        const emojis = {
+            'rock': '🪨',
+            'paper': '📄',
+            'beer': '🍺',
+            'run': '🏃‍♂️'
+        };
+        
+        if (resultEmojiA) resultEmojiA.textContent = emojis[game.playerA_choice] || '❓';
+        if (resultLabelA) resultLabelA.textContent = game.playerA_choice;
+        if (resultPlayerA) resultPlayerA.textContent = gameState.playerANickname || 'Player A';
+        
+        if (resultEmojiB) resultEmojiB.textContent = emojis[game.playerB_choice] || '❓';
+        if (resultLabelB) resultLabelB.textContent = game.playerB_choice;
+        if (resultPlayerB) resultPlayerB.textContent = gameState.playerBNickname || 'Player B';
+    }
+}
+
+function pollForGameUpdates() {
+    const pollInterval = setInterval(async () => {
+        if (!gameState.gameId) {
+            clearInterval(pollInterval);
+            return;
+        }
+        
+        try {
+            const response = await fetch(`${API_BASE}/games/${gameState.gameId}?player=${gameState.playerRole}`);
+            if (!response.ok) return;
+            
+            const game = await response.json();
+            updateBattleUI(game);
+            
+        } catch (error) {
+            console.error('Poll error:', error);
+        }
+    }, 500); // Poll more frequently for live feel
+}
+
+// ========== GAME BUTTONS ==========
+
+function setupGameButtons() {
+    // Home page choice buttons (Rock, Paper, Beer)
+    const homeChoiceButtons = document.querySelectorAll('#home-view .choice-btn');
+    homeChoiceButtons.forEach(btn => {
+        btn.onclick = function(e) {
+            e.preventDefault();
+            const choice = this.dataset.choice;
+            console.log('Home choice selected:', choice);
+            createGame(choice);
+        };
+    });
+    
+    // Game page choice buttons
+    const gameChoiceButtons = document.querySelectorAll('#game-view .choice-btn');
+    gameChoiceButtons.forEach(btn => {
+        btn.onclick = function(e) {
+            e.preventDefault();
+            const choice = this.dataset.choice;
+            console.log('Game choice selected:', choice);
+            submitChoice(choice);
+        };
+    });
+    
+    // New game / Rematch buttons
+    const newGameBtn = document.getElementById('new-game-btn');
+    const rematchBtn = document.getElementById('rematch-btn');
+    const endGameBtn = document.getElementById('end-game-btn');
+    
+    const resetAndHome = function() {
+        clearGameState();
+        window.location.href = '/';
+    };
+    
+    if (newGameBtn) newGameBtn.onclick = resetAndHome;
+    if (rematchBtn) rematchBtn.onclick = resetAndHome;
+    if (endGameBtn) endGameBtn.onclick = resetAndHome;
+    
+    // Copy button (home view)
+    const copyBtn = document.getElementById('copy-btn');
+    if (copyBtn) {
+        copyBtn.onclick = function() {
+            const link = document.getElementById('share-link');
+            if (link) {
+                link.select();
+                document.execCommand('copy');
+                copyBtn.textContent = 'Copied!';
+                setTimeout(() => {
+                    copyBtn.textContent = 'Copy';
+                }, 2000);
+            }
+        };
+    }
+    
+    // Copy button (game view)
+    const gameCopyBtn = document.getElementById('game-copy-btn');
+    if (gameCopyBtn) {
+        gameCopyBtn.onclick = function() {
+            const link = document.getElementById('game-share-link');
+            if (link) {
+                link.select();
+                document.execCommand('copy');
+                gameCopyBtn.textContent = 'Copied!';
+                setTimeout(() => {
+                    gameCopyBtn.textContent = 'Copy';
+                }, 2000);
+            }
+        };
+    }
+}
+
+// ========== GAME FLOW ==========
+
+async function createGame(choice) {
+    console.log('createGame with choice:', choice);
+    
+    try {
+        const response = await fetch(`${API_BASE}/games`, {
             method: 'POST',
-            headers: {
-                'Content-Type': 'application/json'
-            },
-            body: JSON.stringify({
-                player: playerRole,
-                choice: choice
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ 
+                choice,
+                nickname: gameState.playerNickname
             })
         });
         
         if (!response.ok) {
             const error = await response.json();
-            throw new Error(error.error || 'Failed to submit choice');
+            alert('Error: ' + (error.error || 'Failed to create game'));
+            return;
+        }
+        
+        const data = await response.json();
+        console.log('Game created:', data);
+        
+        gameState.gameId = data.gameId;
+        gameState.playerRole = 'A';
+        saveGameState();
+        
+        // Show the share link on home view
+        const shareLinkInput = document.getElementById('share-link');
+        const gameCreated = document.getElementById('game-created');
+        const challengeCard = document.querySelector('.challenge-card');
+        
+        if (shareLinkInput) shareLinkInput.value = data.shareLink;
+        if (gameCreated) gameCreated.classList.remove('hidden');
+        if (challengeCard) challengeCard.style.display = 'none';
+        
+    } catch (error) {
+        console.error('Error creating game:', error);
+        alert('Error: ' + error.message);
+    }
+}
+
+async function submitChoice(choice) {
+    console.log('submitChoice:', choice);
+    
+    if (!gameState.gameId || !gameState.playerRole) {
+        alert('No game in progress');
+        return;
+    }
+    
+    try {
+        const response = await fetch(`${API_BASE}/games/${gameState.gameId}/choice`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                player: gameState.playerRole,
+                choice: choice,
+                nickname: gameState.playerNickname
+            })
+        });
+        
+        if (!response.ok) {
+            const error = await response.json();
+            alert('Error: ' + (error.error || 'Failed to submit choice'));
+            return;
         }
         
         const game = await response.json();
-        renderGameState(game);
+        console.log('Choice submitted, game status:', game.status);
+        
+        // Store nicknames from response
+        if (game.playerA_nickname) gameState.playerANickname = game.playerA_nickname;
+        if (game.playerB_nickname) gameState.playerBNickname = game.playerB_nickname;
+        saveGameState();
+        
+        // Disable buttons
+        const choiceSection = document.getElementById('choice-section');
+        if (choiceSection) {
+            const buttons = choiceSection.querySelectorAll('.choice-btn');
+            buttons.forEach(btn => btn.disabled = true);
+        }
+        
+        // Update UI
+        updateBattleUI(game);
         
     } catch (error) {
-        showError(error.message || 'Failed to submit choice. Please try again.');
         console.error('Error submitting choice:', error);
-        
-        // Re-enable buttons on error
-        document.querySelectorAll('#game-view .choice-btn').forEach(btn => {
-            btn.disabled = false;
-            btn.style.opacity = '1';
-            btn.style.border = 'none';
-        });
+        alert('Error: ' + error.message);
     }
 }
 
-/**
- * Start polling for game updates (for Player A on home page)
- */
-function startPollingForPlayerA() {
-    stopPolling();
-    pollInterval = setInterval(async () => {
-        if (currentGameId && playerRole === 'A' && homeView.classList.contains('hidden') === false) {
-            // Player A is on home page, check game status
-            try {
-                const response = await fetch(`${API_BASE}/games/${currentGameId}?player=A`);
-                if (response.ok) {
-                    const game = await response.json();
-                    const infoText = gameCreated.querySelector('.info-text');
-                    
-                    if (game.status === 'waiting_B') {
-                        infoText.textContent = '⏳ Waiting for opponent to join and make their choice...';
-                    } else if (game.status === 'completed' || game.status === 'draw') {
-                        // Game is complete, show results
-                        infoText.textContent = '🎮 Game complete! Check the results.';
-                        // Optionally redirect to game view to see results
-                        window.location.href = `/game/${currentGameId}`;
-                    }
-                }
-            } catch (error) {
-                console.error('Error polling game state:', error);
+// ========== LANGUAGE TOGGLE ==========
+
+function setupLanguageToggle() {
+    const langButtons = document.querySelectorAll('.lang-btn');
+    langButtons.forEach(btn => {
+        btn.onclick = function() {
+            const lang = this.dataset.lang;
+            
+            // Update button active state
+            langButtons.forEach(b => b.classList.remove('active'));
+            this.classList.add('active');
+            
+            // Update text content
+            document.querySelectorAll('[data-en][data-nl]').forEach(el => {
+                el.textContent = lang === 'en' ? el.dataset.en : el.dataset.nl;
+            });
+            
+            // Update placeholder
+            const input = document.getElementById('nickname-input');
+            if (input) {
+                input.placeholder = lang === 'en' ? 'Max 15 characters' : 'Max 15 tekens';
             }
-        }
-    }, 2000); // Poll every 2 seconds
-}
-
-/**
- * Start polling for game updates (for game view)
- */
-function startPolling() {
-    stopPolling();
-    pollInterval = setInterval(() => {
-        if (gameView.classList.contains('hidden') === false) {
-            updateGameState();
-        }
-    }, 2000); // Poll every 2 seconds
-}
-
-/**
- * Stop polling
- */
-function stopPolling() {
-    if (pollInterval) {
-        clearInterval(pollInterval);
-        pollInterval = null;
-    }
-}
-
-/**
- * Copy share link to clipboard
- */
-async function copyLink() {
-    try {
-        await navigator.clipboard.writeText(shareLinkInput.value);
-        copyBtn.textContent = 'Copied!';
-        setTimeout(() => {
-            copyBtn.textContent = 'Copy';
-        }, 2000);
-    } catch (error) {
-        // Fallback for older browsers
-        shareLinkInput.select();
-        document.execCommand('copy');
-        copyBtn.textContent = 'Copied!';
-        setTimeout(() => {
-            copyBtn.textContent = 'Copy';
-        }, 2000);
-    }
-}
-
-/**
- * Show error message
- */
-function showError(message) {
-    if (message) {
-        errorMessage.textContent = message;
-        errorMessage.classList.remove('hidden');
-    } else {
-        errorMessage.classList.add('hidden');
-    }
-}
-
-/**
- * Clear game state
- */
-function clearGameState() {
-    currentGameId = null;
-    playerRole = null;
-    gameCreated.classList.add('hidden');
-    shareLinkInput.value = '';
-    
-    // Reset choice buttons
-    document.querySelectorAll('.choice-btn').forEach(btn => {
-        btn.disabled = false;
-        btn.style.opacity = '1';
-        btn.style.border = 'none';
+        };
     });
-    
-    // Show game section again
-    const gameSection = document.querySelector('.game-section');
-    if (gameSection) {
-        gameSection.style.display = 'block';
-    }
-    
-    localStorage.removeItem('rps_game');
-    stopPolling();
 }
+

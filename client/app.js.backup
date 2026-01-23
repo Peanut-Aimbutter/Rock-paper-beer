@@ -1,0 +1,818 @@
+/**
+ * Client-side application logic for Rock Paper Beer - Meme Battle Arena
+ * Dual language support (English/Dutch), i18n, run/forfeit mechanics
+ */
+
+const API_BASE = '/api';
+
+// ========== INTERNATIONALIZATION (i18n) ==========
+
+const i18n = {
+    en: {
+        'Rock': 'Rock',
+        'Paper': 'Paper',
+        'Beer': 'Beer',
+        'Run Away': 'Run Away',
+        'Create Challenge': 'Create Challenge',
+        'Challenge Locked In!': 'Challenge Locked In!',
+        'Share this link with your opponent:': 'Share this link with your opponent:',
+        'Copy': 'Copy',
+        'Copied!': 'Copied!',
+        '⏳ Waiting for opponent...': '⏳ Waiting for opponent...',
+        'Beer Challenge Arena': 'Beer Challenge Arena',
+        'Challenger A': 'Challenger A',
+        'Challenger B': 'Challenger B',
+        'BEER BATTLE': 'BEER BATTLE',
+        'Make Your Choice:': 'Make Your Choice:',
+        'It\'s a Draw! 🎲': 'It\'s a Draw! 🎲',
+        'Request Rematch': 'Request Rematch',
+        'New Challenge': 'New Challenge',
+        'End Game': 'End Game',
+        'ROCK PAPER BEER': 'ROCK PAPER BEER',
+        '← Back Home': '← Back Home',
+        'WIN! 🎉 Cheers!': 'WIN! 🎉 Cheers!',
+        'LOSS! 😔': 'LOSS! 😔',
+        'PUSSY! 😂': 'PUSSY! 😂',
+        'locked in': 'locked in',
+    },
+    nl: {
+        'Rock': 'Steen',
+        'Paper': 'Papier',
+        'Beer': 'Bak',
+        'Run Away': 'Vluchten',
+        'Create Challenge': 'Uitdaging Maken',
+        'Challenge Locked In!': 'Uitdaging Gestart!',
+        'Share this link with your opponent:': 'Deel deze link met je tegenstander:',
+        'Copy': 'Kopiëren',
+        'Copied!': 'Gekopieerd!',
+        '⏳ Waiting for opponent...': '⏳ Op tegenstander wachten...',
+        'Beer Challenge Arena': 'Bier Uitdaging Arena',
+        'Challenger A': 'Uitdager A',
+        'Challenger B': 'Uitdager B',
+        'BEER BATTLE': 'BIER GEVECHT',
+        'Make Your Choice:': 'Maak je Keuze:',
+        'It\'s a Draw! 🎲': 'Gelijkspel! 🎲',
+        'Request Rematch': 'Rematch Aanvragen',
+        'New Challenge': 'Nieuwe Uitdaging',
+        'End Game': 'Spel Beëindigen',
+        'ROCK PAPER BEER': 'STEEN PAPIER BAK',
+        '← Back Home': '← Terug naar Start',
+        'WIN! 🎉 Cheers!': 'WINST! 🎉 Proost!',
+        'LOSS! 😔': 'VERLIES! 😔',
+        'PUSSY! 😂': 'LAF! 😂',
+        'locked in': 'vastgesteld',
+    }
+};
+
+function t(key) {
+    const lang = localStorage.getItem('language') || 'en';
+    return i18n[lang][key] || key;
+}
+
+// ========== MEME AVATARS ==========
+
+const avatars = ['😎', '🤡', '😭', '🤖', '😡', '🐱', '🤨', '🐸'];
+
+function getRandomAvatar() {
+    return avatars[Math.floor(Math.random() * avatars.length)];
+}
+
+// ========== GLOBAL CLICK HANDLERS ==========
+
+function handleStartGameClick() {
+    alert('Button clicked!');
+    console.log('[GLOBAL] handleStartGameClick called!');
+    const input = document.getElementById('nickname-input');
+    const modal = document.getElementById('nickname-modal');
+    
+    let nickname = input.value.trim();
+    console.log('[GLOBAL] Input value:', nickname);
+    
+    if (!nickname) {
+        nickname = 'Player ' + Math.floor(Math.random() * 1000);
+    }
+    
+    console.log('[GLOBAL] Setting nickname to:', nickname);
+    playerNickname = nickname;
+    localStorage.setItem('player_nickname', nickname);
+    
+    modal.style.display = 'none';
+    console.log('[GLOBAL] Modal hidden');
+    
+    showHome();
+    initEventListeners();
+    console.log('[GLOBAL] showHome and initEventListeners called');
+}
+
+// ========== DOM ELEMENTS ==========
+
+const homeView = document.getElementById('home-view');
+const gameView = document.getElementById('game-view');
+const gameCreated = document.getElementById('game-created');
+const shareLinkInput = document.getElementById('share-link');
+const copyBtn = document.getElementById('copy-btn');
+const gameStatus = document.getElementById('game-status');
+const choiceSection = document.getElementById('choice-section');
+const resultSection = document.getElementById('result-section');
+const drawSection = document.getElementById('draw-section');
+const forfeitSection = document.getElementById('forfeit-section');
+const errorMessage = document.getElementById('error-message');
+const homeLink = document.getElementById('home-link');
+
+const avatarA = document.getElementById('avatar-a');
+const avatarB = document.getElementById('avatar-b');
+
+// ========== STATE ==========
+
+let currentGameId = null;
+let playerRole = null;
+let pollInterval = null;
+let currentLanguage = 'en';
+let playerAAvatar = null;
+let playerBAvatar = null;
+let playerNickname = null;
+let playerANickname = null;
+let playerBNickname = null;
+
+// ========== INITIALIZATION ==========
+
+document.addEventListener('DOMContentLoaded', () => {
+    console.log('[INIT] DOMContentLoaded fired');
+    
+    // FORCE CLEAR localStorage for debugging
+    localStorage.clear();
+    console.log('[INIT] localStorage cleared');
+    
+    initLanguage();
+    setupNicknameModal();
+    initLanguageToggle();
+});
+
+function initLanguage() {
+    currentLanguage = localStorage.getItem('language') || 'en';
+    updateLanguage(currentLanguage);
+}
+
+function initLanguageToggle() {
+    // Language toggle
+    document.querySelectorAll('.lang-btn').forEach(btn => {
+        btn.addEventListener('click', (e) => {
+            updateLanguage(e.target.dataset.lang);
+        });
+    });
+}
+
+function updateLanguage(lang) {
+    currentLanguage = lang;
+    localStorage.setItem('language', lang);
+    
+    document.querySelectorAll('.lang-btn').forEach(btn => {
+        btn.classList.remove('active');
+        if (btn.dataset.lang === lang) {
+            btn.classList.add('active');
+        }
+    });
+    
+    document.querySelectorAll('[data-en][data-nl]').forEach(el => {
+        el.textContent = lang === 'en' ? el.dataset.en : el.dataset.nl;
+    });
+    
+    // Update placeholder text
+    const nicknameInput = document.getElementById('nickname-input');
+    if (nicknameInput) {
+        const placeholder = lang === 'en' ? 'Max 15 characters' : 'Max 15 tekens';
+        nicknameInput.setAttribute('placeholder', placeholder);
+    }
+}
+
+function setupNicknameModal() {
+    console.log('[SETUP] setupNicknameModal START');
+    const modal = document.getElementById('nickname-modal');
+    const input = document.getElementById('nickname-input');
+    
+    console.log('[SETUP] Modal element found:', !!modal);
+    console.log('[SETUP] Input element found:', !!input);
+    
+    if (!modal || !input) {
+        console.error('[SETUP] CRITICAL: Missing DOM elements!');
+        return;
+    }
+    
+    // Force show the modal
+    modal.style.display = 'flex';
+    modal.style.visibility = 'visible';
+    modal.style.opacity = '1';
+    modal.style.zIndex = '9999';
+    console.log('[SETUP] Modal display set to flex');
+    
+    input.focus();
+    input.value = '';
+    console.log('[SETUP] Input focused and cleared');
+    
+    // Enter key handler
+    input.addEventListener('keypress', (e) => {
+        if (e.key === 'Enter') {
+            console.log('[SETUP] Enter key pressed in input');
+            handleStartGameClick();
+        }
+    });
+    
+    console.log('[SETUP] setupNicknameModal COMPLETE');
+}
+
+function updateLanguage(lang) {
+    currentLanguage = lang;
+    localStorage.setItem('language', lang);
+    
+    document.querySelectorAll('.lang-btn').forEach(btn => {
+        btn.classList.remove('active');
+        if (btn.dataset.lang === lang) {
+            btn.classList.add('active');
+        }
+    });
+    
+    document.querySelectorAll('[data-en][data-nl]').forEach(el => {
+        el.textContent = lang === 'en' ? el.dataset.en : el.dataset.nl;
+    });
+    
+    // Update placeholder text
+    const nicknameInput = document.getElementById('nickname-input');
+    if (nicknameInput) {
+        const placeholder = lang === 'en' ? 'Max 15 characters' : 'Max 15 tekens';
+        nicknameInput.setAttribute('placeholder', placeholder);
+    }
+}
+
+/**
+ * Initialize routing based on URL
+ */
+function initRouting() {
+    console.log('[ROUTING] initRouting called');
+    const path = window.location.pathname;
+    console.log('[ROUTING] Current path:', path);
+    
+    if (path.startsWith('/game/')) {
+        const gameId = path.split('/game/')[1];
+        console.log('[ROUTING] Game path detected, gameId:', gameId);
+        if (gameId) {
+            loadGame(gameId);
+        } else {
+            showError('Invalid game link');
+            showHome();
+        }
+    } else {
+        console.log('[ROUTING] Home path, calling showHome');
+        showHome();
+    }
+    console.log('[ROUTING] initRouting complete');
+}
+
+/**
+ * Initialize event listeners
+ */
+function initEventListeners() {
+    // Language toggle
+    document.querySelectorAll('.lang-btn').forEach(btn => {
+        btn.addEventListener('click', (e) => {
+            updateLanguage(e.target.dataset.lang);
+        });
+    });
+    
+    // Home page choice buttons
+    document.querySelectorAll('#home-view .choice-btn').forEach(btn => {
+        btn.addEventListener('click', (e) => {
+            const choice = e.target.closest('.choice-btn').dataset.choice;
+            if (choice) createGame(choice);
+        });
+    });
+    
+    // Game page choice buttons
+    document.querySelectorAll('#game-view .choice-btn').forEach(btn => {
+        btn.addEventListener('click', (e) => {
+            const choice = e.target.closest('.choice-btn').dataset.choice;
+            if (choice) submitChoice(choice);
+        });
+    });
+    
+    // Copy link button
+    copyBtn.addEventListener('click', copyLink);
+    
+    // New game buttons
+    const newGameBtn = document.getElementById('new-game-btn');
+    const rematchBtn = document.getElementById('rematch-btn');
+    const endGameBtn = document.getElementById('end-game-btn');
+    
+    if (newGameBtn) {
+        newGameBtn.addEventListener('click', () => {
+            clearGameState();
+            showHome();
+        });
+    }
+    
+    if (rematchBtn) {
+        rematchBtn.addEventListener('click', () => {
+            clearGameState();
+            showHome();
+        });
+    }
+    
+    if (endGameBtn) {
+        endGameBtn.addEventListener('click', () => {
+            clearGameState();
+            showHome();
+        });
+    }
+    
+    // Home link
+    homeLink.addEventListener('click', (e) => {
+        e.preventDefault();
+        clearGameState();
+        window.history.pushState({}, '', '/');
+        showHome();
+    });
+    
+    // Handle browser back/forward
+    window.addEventListener('popstate', () => {
+        initRouting();
+    });
+}
+
+/**
+ * Show home view
+ */
+function showHome() {
+    console.log('[RENDER] showHome called');
+    console.log('[RENDER] homeView element:', homeView);
+    console.log('[RENDER] gameView element:', gameView);
+    homeView.classList.remove('hidden');
+    gameView.classList.add('hidden');
+    stopPolling();
+    console.log('[RENDER] showHome complete - home view should be visible now');
+}
+
+/**
+ * Show game view
+ */
+function showGame() {
+    homeView.classList.add('hidden');
+    gameView.classList.remove('hidden');
+}
+
+/**
+ * Create a new game
+ */
+async function createGame(choice) {
+    try {
+        showError('');
+        
+        document.querySelectorAll('#home-view .choice-btn').forEach(btn => {
+            btn.disabled = true;
+            if (btn.dataset.choice === choice) {
+                btn.style.opacity = '1';
+                btn.style.border = '3px solid #00d9ff';
+            } else {
+                btn.style.opacity = '0.5';
+            }
+        });
+        
+        const response = await fetch(`${API_BASE}/games`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ choice })
+        });
+        
+        if (!response.ok) {
+            const error = await response.json();
+            throw new Error(error.error || 'Failed to create game');
+        }
+        
+        const data = await response.json();
+        currentGameId = data.gameId;
+        playerRole = 'A';
+        playerAAvatar = getRandomAvatar();
+        playerANickname = playerNickname;
+        
+        localStorage.setItem('rps_game', JSON.stringify({
+            gameId: currentGameId,
+            role: playerRole,
+            avatarA: playerAAvatar,
+            nicknameA: playerANickname
+        }));
+        
+        document.querySelector('.challenge-card').style.display = 'none';
+        shareLinkInput.value = data.shareLink;
+        gameCreated.classList.remove('hidden');
+        
+        startPollingForPlayerA();
+        
+    } catch (error) {
+        showError(error.message || 'Failed to create game. Please try again.');
+        
+        document.querySelectorAll('#home-view .choice-btn').forEach(btn => {
+            btn.disabled = false;
+            btn.style.opacity = '1';
+            btn.style.border = 'none';
+        });
+    }
+}
+
+/**
+ * Load game from URL
+ */
+async function loadGame(gameId) {
+    try {
+        showError('');
+        showGame();
+        
+        currentGameId = gameId;
+        
+        const stored = localStorage.getItem('rps_game');
+        if (stored) {
+            const gameData = JSON.parse(stored);
+            if (gameData.gameId === gameId) {
+                playerRole = gameData.role;
+                playerAAvatar = gameData.avatarA || getRandomAvatar();
+                playerANickname = gameData.nicknameA;
+            }
+        }
+        
+        if (!playerRole) {
+            playerRole = 'B';
+            playerBAvatar = getRandomAvatar();
+            playerBNickname = playerNickname;
+            localStorage.setItem('rps_game', JSON.stringify({
+                gameId: gameId,
+                role: 'B',
+                avatarB: playerBAvatar,
+                nicknameB: playerBNickname
+            }));
+        } else {
+            playerBAvatar = getRandomAvatar();
+            playerBNickname = playerNickname;
+        }
+        
+        await updateGameState();
+        startPolling();
+        
+    } catch (error) {
+        showError(error.message || 'Failed to load game. Please check the link.');
+    }
+}
+
+/**
+ * Update game state from server
+ */
+async function updateGameState() {
+    if (!currentGameId || !playerRole) return;
+    
+    try {
+        const response = await fetch(`${API_BASE}/games/${currentGameId}?player=${playerRole}`);
+        
+        if (!response.ok) {
+            if (response.status === 404) {
+                showError('Game not found.');
+                return;
+            }
+            const error = await response.json();
+            throw new Error(error.error || 'Failed to load game state');
+        }
+        
+        const game = await response.json();
+        renderGameState(game);
+        
+    } catch (error) {
+        showError(error.message || 'Failed to update game state.');
+    }
+}
+
+/**
+ * Render game state
+ */
+function renderGameState(game) {
+    choiceSection.classList.add('hidden');
+    resultSection.classList.add('hidden');
+    drawSection.classList.add('hidden');
+    forfeitSection.classList.add('hidden');
+    
+    // Update player names
+    document.getElementById('player-a-name').textContent = playerANickname || 'Player A';
+    document.getElementById('player-b-name').textContent = playerBNickname || 'Player B';
+    
+    if (playerAAvatar) avatarA.textContent = playerAAvatar;
+    if (playerBAvatar) avatarB.textContent = playerBAvatar;
+    
+    const choiceEmojis = {
+        'rock': '🪨',
+        'paper': '📄',
+        'beer': '🍺',
+        'run': '🏃‍♂️'
+    };
+    
+    const choiceLabels = {
+        'rock': t('Rock'),
+        'paper': t('Paper'),
+        'beer': t('Beer'),
+        'run': t('Run Away')
+    };
+    
+    if (game.status === 'waiting_A' || game.status === 'waiting_B') {
+        if (playerRole === 'A') {
+            if (game.status === 'waiting_B') {
+                // Player A has chosen, waiting for B
+                const choice = game.playerA_choice;
+                const choiceEmoji = choiceEmojis[choice] || '';
+                const choiceLabel = choiceLabels[choice] || choice;
+                gameStatus.innerHTML = `<p>✅ ${choiceEmoji} ${choiceLabel} ${t('locked in')}! <br>⏳ ${t('⏳ Waiting for opponent...')}</p>`;
+            } else {
+                // Player A hasn't chosen yet
+                gameStatus.innerHTML = `<p>Pick your choice...</p>`;
+                choiceSection.classList.remove('hidden');
+            }
+        } else if (playerRole === 'B') {
+            if (game.status === 'waiting_B') {
+                // Player B's turn - show choice buttons
+                const choiceEmoji = choiceEmojis[game.playerA_choice] || '';
+                const choiceLabel = choiceLabels[game.playerA_choice] || game.playerA_choice;
+                gameStatus.innerHTML = `<p>Opponent chose: ${choiceEmoji} ${choiceLabel}<br>Make your choice:</p>`;
+                choiceSection.classList.remove('hidden');
+            } else {
+                // Still waiting for A to choose
+                gameStatus.innerHTML = `<p>⏳ ${t('⏳ Waiting for opponent...')}</p>`;
+            }
+        }
+    } else if (game.status === 'completed' || game.status === 'draw' || game.status === 'forfeit') {
+        renderResults(game);
+    }
+}
+
+/**
+ * Render game results
+ */
+function renderResults(game) {
+    if (game.status === 'draw') {
+        drawSection.classList.remove('hidden');
+        return;
+    }
+    
+    if (game.status === 'forfeit') {
+        forfeitSection.classList.remove('hidden');
+        
+        const forfeitMeme = document.getElementById('forfeit-meme');
+        const forfeitMsg = document.getElementById('forfeit-message');
+        
+        if (game.winner === playerRole) {
+            forfeitMeme.textContent = '👏😂🏃‍♂️';
+            forfeitMsg.textContent = `${t('PUSSY! 😂')} Your opponent bailed!`;
+        } else {
+            forfeitMeme.textContent = '🏃‍♂️💨😭';
+            forfeitMsg.textContent = `${t('PUSSY! 😂')} You chickened out!`;
+        }
+        return;
+    }
+    
+    resultSection.classList.remove('hidden');
+    
+    const choiceEmojis = {
+        'rock': '🪨',
+        'paper': '📄',
+        'beer': '🍺',
+        'run': '🏃‍♂️'
+    };
+    
+    const choiceLabels = {
+        'rock': t('Rock'),
+        'paper': t('Paper'),
+        'beer': t('Beer'),
+        'run': t('Run Away')
+    };
+    
+    const playerAChoice = game.playerA_choice;
+    const playerBChoice = game.playerB_choice;
+    const winner = game.winner;
+    
+    document.getElementById('result-emoji-a').textContent = choiceEmojis[playerAChoice] || '❓';
+    document.getElementById('result-label-a').textContent = choiceLabels[playerAChoice] || playerAChoice;
+    
+    document.getElementById('result-emoji-b').textContent = choiceEmojis[playerBChoice] || '❓';
+    document.getElementById('result-label-b').textContent = choiceLabels[playerBChoice] || playerBChoice;
+    
+    const resultMsg = document.getElementById('result-message');
+    
+    if (winner === playerRole) {
+        resultMsg.textContent = t('WIN! 🎉 Cheers!');
+        resultMsg.style.color = '#39ff14';
+        triggerConfetti();
+    } else if (winner === 'draw') {
+        resultMsg.textContent = t('It\'s a Draw! 🎲');
+        resultMsg.style.color = '#fffd38';
+    } else {
+        resultMsg.textContent = t('LOSS! 😔');
+        resultMsg.style.color = '#ff006e';
+    }
+}
+
+/**
+ * Submit player choice
+ */
+async function submitChoice(choice) {
+    if (!currentGameId || !playerRole) return;
+    
+    try {
+        showError('');
+        
+        document.querySelectorAll('#game-view .choice-btn').forEach(btn => {
+            btn.disabled = true;
+            if (btn.dataset.choice === choice) {
+                btn.style.opacity = '1';
+                btn.style.border = '3px solid #00d9ff';
+            } else {
+                btn.style.opacity = '0.5';
+            }
+        });
+        
+        const response = await fetch(`${API_BASE}/games/${currentGameId}/choice`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                player: playerRole,
+                choice: choice
+            })
+        });
+        
+        if (!response.ok) {
+            const error = await response.json();
+            throw new Error(error.error || 'Failed to submit choice');
+        }
+        
+        const game = await response.json();
+        renderGameState(game);
+        
+    } catch (error) {
+        showError(error.message || 'Failed to submit choice. Please try again.');
+        
+        document.querySelectorAll('#game-view .choice-btn').forEach(btn => {
+            btn.disabled = false;
+            btn.style.opacity = '1';
+            btn.style.border = 'none';
+        });
+    }
+}
+
+/**
+ * Start polling for Player A on home page
+ */
+function startPollingForPlayerA() {
+    stopPolling();
+    pollInterval = setInterval(async () => {
+        if (currentGameId && playerRole === 'A' && homeView.classList.contains('hidden') === false) {
+            try {
+                const response = await fetch(`${API_BASE}/games/${currentGameId}?player=A`);
+                if (response.ok) {
+                    const game = await response.json();
+                    if (game.status === 'completed' || game.status === 'draw' || game.status === 'forfeit') {
+                        window.location.href = `/game/${currentGameId}`;
+                    }
+                }
+            } catch (error) {
+                console.error('Polling error:', error);
+            }
+        }
+    }, 2000);
+}
+
+/**
+ * Start polling for game updates
+ */
+function startPolling() {
+    stopPolling();
+    pollInterval = setInterval(() => {
+        if (gameView.classList.contains('hidden') === false) {
+            updateGameState();
+        }
+    }, 2000);
+}
+
+/**
+ * Stop polling
+ */
+function stopPolling() {
+    if (pollInterval) {
+        clearInterval(pollInterval);
+        pollInterval = null;
+    }
+}
+
+/**
+ * Copy share link to clipboard
+ */
+async function copyLink() {
+    try {
+        await navigator.clipboard.writeText(shareLinkInput.value);
+        const originalText = copyBtn.textContent;
+        copyBtn.textContent = t('Copied!');
+        setTimeout(() => {
+            copyBtn.textContent = originalText;
+        }, 2000);
+    } catch (error) {
+        shareLinkInput.select();
+        document.execCommand('copy');
+        const originalText = copyBtn.textContent;
+        copyBtn.textContent = t('Copied!');
+        setTimeout(() => {
+            copyBtn.textContent = originalText;
+        }, 2000);
+    }
+}
+
+/**
+ * Show error message
+ */
+function showError(message) {
+    if (message) {
+        errorMessage.textContent = message;
+        errorMessage.classList.remove('hidden');
+    } else {
+        errorMessage.classList.add('hidden');
+    }
+}
+
+/**
+ * Clear game state
+ */
+function clearGameState() {
+    currentGameId = null;
+    playerRole = null;
+    playerAAvatar = null;
+    playerBAvatar = null;
+    gameCreated.classList.add('hidden');
+    shareLinkInput.value = '';
+    
+    document.querySelectorAll('.choice-btn').forEach(btn => {
+        btn.disabled = false;
+        btn.style.opacity = '1';
+        btn.style.border = 'none';
+    });
+    
+    const challengeCard = document.querySelector('.challenge-card');
+    if (challengeCard) {
+        challengeCard.style.display = 'block';
+    }
+    
+    localStorage.removeItem('rps_game');
+    stopPolling();
+}
+
+/**
+ * Trigger confetti animation on win
+ */
+function triggerConfetti() {
+    const canvas = document.getElementById('confetti-canvas');
+    if (!canvas) return;
+    
+    const ctx = canvas.getContext('2d');
+    canvas.width = window.innerWidth;
+    canvas.height = window.innerHeight;
+    
+    const particles = [];
+    const colors = ['#39ff14', '#00d9ff', '#fffd38', '#ff006e'];
+    
+    for (let i = 0; i < 100; i++) {
+        particles.push({
+            x: Math.random() * canvas.width,
+            y: -10,
+            vx: (Math.random() - 0.5) * 8,
+            vy: Math.random() * 5 + 3,
+            size: Math.random() * 4 + 2,
+            color: colors[Math.floor(Math.random() * colors.length)],
+            life: 1
+        });
+    }
+    
+    function animate() {
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        
+        for (let i = particles.length - 1; i >= 0; i--) {
+            const p = particles[i];
+            p.x += p.vx;
+            p.y += p.vy;
+            p.vy += 0.1;
+            p.life -= 0.01;
+            
+            ctx.fillStyle = p.color;
+            ctx.globalAlpha = p.life;
+            ctx.fillRect(p.x, p.y, p.size, p.size);
+            
+            if (p.life <= 0) {
+                particles.splice(i, 1);
+            }
+        }
+        
+        ctx.globalAlpha = 1;
+        
+        if (particles.length > 0) {
+            requestAnimationFrame(animate);
+        }
+    }
+    
+    animate();
+}
