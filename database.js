@@ -1,5 +1,6 @@
 /**
- * Database module for SQLite game storage
+ * Database module for Rock Paper Beer async game
+ * Supports multi-round battles with draws, forfeits, and avatars
  */
 
 import sqlite3 from 'sqlite3';
@@ -10,10 +11,8 @@ import { existsSync, mkdirSync } from 'fs';
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
 
-// Database file path
 const DB_PATH = join(__dirname, 'data', 'games.db');
 
-// Ensure data directory exists
 const dataDir = join(__dirname, 'data');
 if (!existsSync(dataDir)) {
   mkdirSync(dataDir, { recursive: true });
@@ -21,10 +20,6 @@ if (!existsSync(dataDir)) {
 
 let db = null;
 
-/**
- * Initialize database connection and create tables
- * @returns {Promise<void>}
- */
 export function initDatabase() {
   return new Promise((resolve, reject) => {
     db = new sqlite3.Database(DB_PATH, (err) => {
@@ -32,8 +27,8 @@ export function initDatabase() {
         reject(err);
         return;
       }
-      
-      // Create games table
+
+      // Create games table with multi-round support
       db.run(`
         CREATE TABLE IF NOT EXISTS games (
           id TEXT PRIMARY KEY,
@@ -41,6 +36,9 @@ export function initDatabase() {
           playerB_choice TEXT,
           playerA_nickname TEXT DEFAULT 'Player A',
           playerB_nickname TEXT DEFAULT 'Player B',
+          playerA_avatar TEXT DEFAULT '🎮',
+          playerB_avatar TEXT DEFAULT '🎮',
+          round INTEGER DEFAULT 1,
           status TEXT NOT NULL,
           winner TEXT,
           created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
@@ -50,6 +48,7 @@ export function initDatabase() {
         if (err) {
           reject(err);
         } else {
+          console.log('Database initialized at', DB_PATH);
           resolve();
         }
       });
@@ -57,14 +56,27 @@ export function initDatabase() {
   });
 }
 
-/**
- * Promisified database methods
- */
+
+export function closeDatabase() {
+  return new Promise((resolve, reject) => {
+    if (db) {
+      db.close((err) => {
+        if (err) reject(err);
+        else resolve();
+      });
+    } else {
+      resolve();
+    }
+  });
+}
+
+// ========== PROMISE WRAPPERS ==========
+
 function dbRun(sql, params = []) {
   return new Promise((resolve, reject) => {
     db.run(sql, params, function(err) {
       if (err) reject(err);
-      else resolve({ lastID: this.lastID, changes: this.changes });
+      else resolve(this);
     });
   });
 }
@@ -78,79 +90,93 @@ function dbGet(sql, params = []) {
   });
 }
 
-/**
- * Create a new game with Player A's choice
- * @param {string} gameId - UUID game identifier
- * @param {string} choice - Player A's choice ('rock', 'paper', or 'beer')
- * @returns {Promise<void>}
- */
-export async function createGame(gameId, choice, nickname) {
+// ========== GAME CREATION ==========
+
+export async function createGame(gameId, playerAChoice, playerANickname) {
+  const avatars = ['🎮', '🕹️', '⚔️', '🎯', '👾', '🎪'];
+  const randomAvatar = avatars[Math.floor(Math.random() * avatars.length)];
+
   await dbRun(
-    `INSERT INTO games (id, playerA_choice, playerA_nickname, status) VALUES (?, ?, ?, 'waiting_B')`,
-    [gameId, choice, nickname || 'Player A']
+    `INSERT INTO games (id, playerA_choice, playerA_nickname, playerA_avatar, status, round) 
+     VALUES (?, ?, ?, ?, 'waiting_B', 1)`,
+    [gameId, playerAChoice, playerANickname || 'Player A', randomAvatar]
   );
 }
 
-/**
- * Get game state filtered by player role
- * @param {string} gameId - Game identifier
- * @param {string} playerRole - 'A' or 'B'
- * @returns {Promise<Object|null>} - Game state object or null if not found
- */
+// ========== GET GAME STATE ==========
+
 export async function getGame(gameId, playerRole) {
   const game = await dbGet(
     `SELECT * FROM games WHERE id = ?`,
     [gameId]
   );
-  
+
   if (!game) {
     return null;
   }
-  
-  // Filter game state based on player role and status
+
+  // Filter based on game state and player role
   const filtered = {
     id: game.id,
+    round: game.round,
     status: game.status,
     winner: game.winner,
     playerA_nickname: game.playerA_nickname || 'Player A',
     playerB_nickname: game.playerB_nickname || 'Player B',
+    playerA_avatar: game.playerA_avatar || '🎮',
+    playerB_avatar: game.playerB_avatar || '🎮',
     created_at: game.created_at,
     updated_at: game.updated_at
   };
-  
-  // Only show choices if game is completed or draw
-  if (game.status === 'completed' || game.status === 'draw') {
+
+  // Only reveal choices in terminal states or to the player whose turn it isn't
+  if (game.status === 'completed' || game.status === 'draw' || game.status === 'forfeit') {
     filtered.playerA_choice = game.playerA_choice;
     filtered.playerB_choice = game.playerB_choice;
   } else {
-    // Hide opponent's choice until both have submitted
+    // Hide opponent choice until game is finished
     if (playerRole === 'A') {
       filtered.playerA_choice = game.playerA_choice;
-      filtered.playerB_choice = null; // Hidden
+      filtered.playerB_choice = null;
     } else if (playerRole === 'B') {
-      filtered.playerA_choice = null; // Hidden
+      filtered.playerA_choice = null;
       filtered.playerB_choice = game.playerB_choice;
     }
   }
-  
+
   return filtered;
 }
 
-/**
- * Update a player's choice using a transaction to prevent race conditions
- * @param {string} gameId - Game identifier
- * @param {string} player - 'A' or 'B'
- * @param {string} choice - 'rock', 'paper', or 'beer'
- * @returns {Promise<Object>} - Updated game state
- */
+// ========== WINNER DETERMINATION ==========
+
+export function determineWinner(choiceA, choiceB) {
+  if (choiceA === choiceB) return 'draw';
+  
+  // Rock beats Beer
+  if (choiceA === 'rock' && choiceB === 'beer') return 'A';
+  if (choiceA === 'beer' && choiceB === 'rock') return 'B';
+  
+  // Beer beats Paper
+  if (choiceA === 'beer' && choiceB === 'paper') return 'A';
+  if (choiceA === 'paper' && choiceB === 'beer') return 'B';
+  
+  // Paper beats Rock
+  if (choiceA === 'paper' && choiceB === 'rock') return 'A';
+  if (choiceA === 'rock' && choiceB === 'paper') return 'B';
+  
+  return null;
+}
+
+// ========== UPDATE GAME CHOICE ==========
+
 export function updateGameChoice(gameId, player, choice, nickname) {
   return new Promise((resolve, reject) => {
     db.serialize(() => {
       db.run('BEGIN TRANSACTION');
-      
-      // Check if choice already exists for this player
+
       const choiceColumn = player === 'A' ? 'playerA_choice' : 'playerB_choice';
       const nicknameColumn = player === 'A' ? 'playerA_nickname' : 'playerB_nickname';
+
       db.get(
         `SELECT ${choiceColumn} as choice FROM games WHERE id = ?`,
         [gameId],
@@ -160,20 +186,20 @@ export function updateGameChoice(gameId, player, choice, nickname) {
             reject(err);
             return;
           }
-          
+
           if (!row) {
             db.run('ROLLBACK');
             reject(new Error('Game not found'));
             return;
           }
-          
+
           if (row.choice !== null) {
             db.run('ROLLBACK');
             reject(new Error('Choice already submitted'));
             return;
           }
-          
-          // Update the choice and nickname
+
+          // Update choice and nickname
           db.run(
             `UPDATE games SET ${choiceColumn} = ?, ${nicknameColumn} = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?`,
             [choice, nickname || 'Player ' + player, gameId],
@@ -183,34 +209,30 @@ export function updateGameChoice(gameId, player, choice, nickname) {
                 reject(err);
                 return;
               }
-              
-              // Update status based on which player submitted
-              // If Player A submits, status becomes waiting_B
-              // If Player B submits, we'll check if both are done after commit
-              const statusUpdate = player === 'A' ? 'waiting_B' : 'waiting_A';
-              
+
+              // Update status: if A chose, now waiting for B (and vice versa)
+              const newStatus = player === 'A' ? 'waiting_B' : 'waiting_A';
               db.run(
                 `UPDATE games SET status = ? WHERE id = ?`,
-                [statusUpdate, gameId],
+                [newStatus, gameId],
                 (err) => {
                   if (err) {
                     db.run('ROLLBACK');
                     reject(err);
                     return;
                   }
-                  
+
                   db.run('COMMIT', (err) => {
                     if (err) {
                       reject(err);
                       return;
                     }
-                    
-                    // Check and update game status (determine winner)
-                    // This will update status to 'completed' or 'draw' if both choices are set
+
+                    // Check and update game status (determine winner, handle draw, etc.)
                     checkAndUpdateGameStatus(gameId)
                       .then(() => getGame(gameId, player))
-                      .then(updatedGame => resolve(updatedGame))
-                      .catch(error => reject(error));
+                      .then(resolve)
+                      .catch(reject);
                   });
                 }
               );
@@ -222,22 +244,50 @@ export function updateGameChoice(gameId, player, choice, nickname) {
   });
 }
 
-/**
- * Handle player forfeit (run away)
- * @param {string} gameId - Game identifier
- * @param {string} forfeiter - 'A' or 'B' (player who ran away)
- * @returns {Promise<Object>} - Updated game state
- */
-export async function forfeitGame(gameId, forfeiter, nickname) {
+// ========== CHECK AND UPDATE GAME STATUS ==========
+
+export async function checkAndUpdateGameStatus(gameId) {
   const game = await dbGet(
-    `SELECT playerA_choice, playerB_choice FROM games WHERE id = ?`,
+    `SELECT playerA_choice, playerB_choice, round FROM games WHERE id = ?`,
     [gameId]
   );
-  
+
   if (!game) {
     throw new Error('Game not found');
   }
-  
+
+  // If both choices are set, determine outcome
+  if (game.playerA_choice && game.playerB_choice) {
+    const result = determineWinner(game.playerA_choice, game.playerB_choice);
+
+    if (result === 'draw') {
+      // Draw: increment round, reset choices, set B to go first next round
+      await dbRun(
+        `UPDATE games SET status = ?, round = round + 1, playerA_choice = NULL, playerB_choice = NULL, updated_at = CURRENT_TIMESTAMP WHERE id = ?`,
+        ['waiting_B', gameId]
+      );
+    } else {
+      // Decisive: A or B wins
+      await dbRun(
+        `UPDATE games SET status = ?, winner = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?`,
+        ['completed', result, gameId]
+      );
+    }
+  }
+}
+
+// ========== FORFEIT GAME ==========
+
+export async function forfeitGame(gameId, forfeiter, nickname) {
+  const game = await dbGet(
+    `SELECT * FROM games WHERE id = ?`,
+    [gameId]
+  );
+
+  if (!game) {
+    throw new Error('Game not found');
+  }
+
   // Store nickname if provided
   if (nickname) {
     const nicknameColumn = forfeiter === 'A' ? 'playerA_nickname' : 'playerB_nickname';
@@ -246,85 +296,17 @@ export async function forfeitGame(gameId, forfeiter, nickname) {
       [nickname, gameId]
     );
   }
+
+  // Store run as the forfeit choice
+  const choiceColumn = forfeiter === 'A' ? 'playerA_choice' : 'playerB_choice';
   
-  // Forfeiter loses, other player wins
+  // Winner is the opposite player
   const winner = forfeiter === 'A' ? 'B' : 'A';
-  
+
   await dbRun(
-    `UPDATE games SET status = ?, winner = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?`,
-    ['forfeit', winner, gameId]
+    `UPDATE games SET ${choiceColumn} = ?, status = ?, winner = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?`,
+    ['run', 'forfeit', winner, gameId]
   );
-  
+
   return getGame(gameId, forfeiter);
-}
-
-/**
- * Check if both players have submitted and determine winner
- * Updates game status and winner field
- * @param {string} gameId - Game identifier
- * @returns {Promise<void>}
- */
-export async function checkAndUpdateGameStatus(gameId) {
-  const game = await dbGet(
-    `SELECT playerA_choice, playerB_choice FROM games WHERE id = ?`,
-    [gameId]
-  );
-  
-  if (!game) {
-    throw new Error('Game not found');
-  }
-  
-  // If both choices are set, determine winner
-  if (game.playerA_choice && game.playerB_choice) {
-    const winner = determineWinner(game.playerA_choice, game.playerB_choice);
-    
-    await dbRun(
-      `UPDATE games SET status = ?, winner = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?`,
-      [winner === 'draw' ? 'draw' : 'completed', winner, gameId]
-    );
-  }
-}
-
-/**
- * Determine winner based on rock-paper-beer rules
- * @param {string} choiceA - Player A's choice
- * @param {string} choiceB - Player B's choice
- * @returns {string} - 'A', 'B', or 'draw'
- */
-function determineWinner(choiceA, choiceB) {
-  if (choiceA === choiceB) {
-    return 'draw';
-  }
-  
-  const rules = {
-    'rock': 'beer',
-    'paper': 'rock',
-    'beer': 'paper'
-  };
-  
-  if (rules[choiceA] === choiceB) {
-    return 'A';
-  } else {
-    return 'B';
-  }
-}
-
-/**
- * Close database connection
- * @returns {Promise<void>}
- */
-export function closeDatabase() {
-  return new Promise((resolve, reject) => {
-    if (db) {
-      db.close((err) => {
-        if (err) {
-          reject(err);
-        } else {
-          resolve();
-        }
-      });
-    } else {
-      resolve();
-    }
-  });
 }
